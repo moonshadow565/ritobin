@@ -33,6 +33,11 @@ namespace ritobin::io {
     // Write .bin files
     extern std::string write_binary(Bin const& value, std::vector<char>& out, BinCompat const* compat) noexcept;
 
+    namespace detail {
+        bool hash_widths_match(std::span<char const> data, BinCompat const* compat,
+                               std::vector<size_t> const& expected) noexcept;
+    }
+
     // Read .txt file
     extern std::string read_text(Bin& value, std::span<char const> data) noexcept;
     // Write .txt

@@ -41,7 +41,9 @@ namespace ritobin {
         static void value(BinUnhasher const&, String const&, int) noexcept {}
 
         static void value(BinUnhasher const& unhasher, Hash& value, int) noexcept {
-            unhasher.unhash_hash(value.value);
+            if (!value.wide) {
+                unhasher.unhash_hash(value.value);
+            }
         }
 
         static void value(BinUnhasher const& unhasher, File& value, int) noexcept {

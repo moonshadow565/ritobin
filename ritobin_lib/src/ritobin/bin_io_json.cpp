@@ -240,6 +240,40 @@ namespace ritobin::io::json_impl {
         }
     };
 
+    template<>
+    struct json_value_impl<Hash, Category::HASH> {
+        static constexpr char const* type_name = Hash::type_name;
+
+        static void to_json(Hash const& value, json& json) noexcept {
+            if (value.wide) {
+                json = { { "hash64", *value.wide } };
+            } else {
+                hash_to_json(value.value, json);
+            }
+        }
+
+        static void to_json_info(Hash const& value, json& json) noexcept {
+            if (value.wide) {
+                std::string hex;
+                from_num(hex, *value.wide, 16);
+                json = "0x" + hex;
+            } else {
+                hash_to_json_info(value.value, json);
+            }
+        }
+
+        static ErrorStackOption from_json(Hash& value, json const& json) noexcept {
+            if (json.is_object()) {
+                bin_json_assert(json.contains("hash64"));
+                bin_json_assert(json["hash64"].is_number_unsigned());
+                value.wide = json["hash64"].get<uint64_t>();
+            } else {
+                bin_json_assert(hash_from_json(value.value, json));
+            }
+            return std::nullopt;
+        }
+    };
+
     template<typename T>
     struct json_value_impl<T, Category::OPTION> {
         static constexpr char const * type_name = T::type_name;

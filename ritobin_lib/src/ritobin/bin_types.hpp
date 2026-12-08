@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -192,6 +193,7 @@ namespace ritobin {
         static inline constexpr char type_name[] = "hash";
         static inline constexpr Category category = Category::HASH;
         FNV1a value = {};
+        std::optional<uint64_t> wide = {};
     };
 
     struct File {

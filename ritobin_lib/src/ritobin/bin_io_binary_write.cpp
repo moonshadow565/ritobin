@@ -79,6 +79,7 @@ namespace ritobin::io::impl_binary_write {
     struct BinBinaryWriter {
         BinaryWriter writer;
         std::vector<std::string> error;
+        std::vector<size_t> wideOffsets = {};
 
         bool process(Bin const& bin) noexcept {
             error.clear();
@@ -175,7 +176,8 @@ namespace ritobin::io::impl_binary_write {
         bool write_entry(Hash const& entryKey, Embed const& entryValue) noexcept {
             size_t position = writer.position();
             writer.write(uint32_t{});
-            writer.write(uint32_t{ entryKey.value.hash() });
+            bin_assert(!entryKey.wide);
+            writer.write(entryKey.value);
             writer.write(static_cast<uint16_t>(entryValue.items.size()));
             for (auto const& [name, item] : entryValue.items) {
                 writer.write(name.hash());
@@ -209,7 +211,8 @@ namespace ritobin::io::impl_binary_write {
         }
 
         bool write_patch(Hash const& patchKey, Embed const& patchValue) noexcept {
-            writer.write(uint32_t{ patchKey.value.hash() });
+            bin_assert(!patchKey.wide);
+            writer.write(patchKey.value);
             size_t position = writer.position();
             writer.write(uint32_t{});
             auto const name = patchValue.find_field({"path"});
@@ -221,7 +224,7 @@ namespace ritobin::io::impl_binary_write {
             bin_assert(nameType == Type::STRING);
             bin_assert(writer.write(valueType));
             writer.write(std::get<String>(name->value).value);
-            write_value(value->value);
+            bin_assert(write_value(value->value));
             writer.write_at(position, writer.position() - position - 4);
             return true;
         }
@@ -257,31 +260,28 @@ namespace ritobin::io::impl_binary_write {
             return true;
         }
 
-        bool write_value_visit(List const& value) noexcept {
+        static bool wide_hash(Value const& value) noexcept {
+            auto const hash = std::get_if<Hash>(&value);
+            return hash && hash->wide.has_value();
+        }
+
+        template<typename ListType>
+        bool write_list(ListType const& value) noexcept {
             bin_assert(!ValueHelper::is_container(value.valueType));
             bin_assert(writer.write(value.valueType));
             size_t position = writer.position();
             writer.write(uint32_t{ 0 });
             writer.write(static_cast<uint32_t>(value.items.size()));
             for (auto const& [item] : value.items) {
+                bin_assert(wide_hash(item) == wide_hash(value.items.front().value));
                 bin_assert(write_value(item, value.valueType));
             }
             writer.write_at(position, writer.position() - position - 4);
             return true;
         }
 
-        bool write_value_visit(List2 const& value) noexcept {
-            bin_assert(!ValueHelper::is_container(value.valueType));
-            bin_assert(writer.write(value.valueType));
-            size_t position = writer.position();
-            writer.write(uint32_t{ 0 });
-            writer.write(static_cast<uint32_t>(value.items.size()));
-            for (auto const& [item] : value.items) {
-                bin_assert(write_value(item, value.valueType));
-            }
-            writer.write_at(position, writer.position() - position - 4);
-            return true;
-        }
+        bool write_value_visit(List const& value) noexcept { return write_list(value); }
+        bool write_value_visit(List2 const& value) noexcept { return write_list(value); }
 
         bool write_value_visit(Map const& value) noexcept {
             bin_assert(ValueHelper::is_primitive(value.keyType));
@@ -292,6 +292,11 @@ namespace ritobin::io::impl_binary_write {
             writer.write(uint32_t{ 0 });
             writer.write(static_cast<uint32_t>(value.items.size()));
             for (auto const& [key, item] : value.items) {
+                auto const keyWide = wide_hash(key);
+                auto const valueWide = wide_hash(item);
+                bin_assert(keyWide == wide_hash(value.items.front().key));
+                bin_assert(valueWide == wide_hash(value.items.front().value));
+                bin_assert(value.keyType != Type::HASH || value.valueType != Type::HASH || keyWide == valueWide);
                 bin_assert(write_value(key, value.keyType));
                 bin_assert(write_value(item, value.valueType));
             }
@@ -311,6 +316,16 @@ namespace ritobin::io::impl_binary_write {
         }
 
         bool write_value_visit(None const&) noexcept {
+            return true;
+        }
+
+        bool write_value_visit(Hash const& value) noexcept {
+            if (value.wide) {
+                wideOffsets.push_back(writer.position());
+                writer.write(*value.wide);
+            } else {
+                writer.write(value.value);
+            }
             return true;
         }
 
@@ -350,6 +365,12 @@ namespace ritobin::io {
         BinBinaryWriter writer = { { out, compat }, {} };
         if (!writer.process(bin)) {
             return writer.trace_error();
+        }
+        // A legacy parse can consume the same bytes as a wide-hash layout.
+        // Reject the write if a subsequent read would choose different widths.
+        if (!writer.wideOffsets.empty() && !detail::hash_widths_match(out, compat, writer.wideOffsets)) {
+            out.clear();
+            return "Cannot encode an unambiguous 64-bit HASH layout";
         }
         return {};
     }

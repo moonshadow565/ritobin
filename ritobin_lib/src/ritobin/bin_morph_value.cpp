@@ -13,6 +13,15 @@ namespace ritobin {
     /// ---------------------------------------------------------------------------------------------------------------
     static MorphResult morph_value_move(Value& from, ValuePtr into);
 
+    template<typename T>
+    static auto hash_number(T const& value) noexcept {
+        if constexpr (std::is_same_v<T, Hash>) {
+            return value.wide.value_or(value.value.hash());
+        } else {
+            return value.value.hash();
+        }
+    }
+
     template <typename FromT, typename IntoT>
     static bool convert_number(FromT const& from, IntoT& into) {
         using from_t = std::remove_cvref_t<FromT>;
@@ -467,7 +476,7 @@ namespace ritobin {
     template <typename FromT, typename IntoT>
     struct morph_value_impl<FromT, IntoT, Category::HASH, Category::NUMBER> {
         static MorphResult morph (FromT& from, IntoT& into) {
-            if (auto const storage = from.value.hash(); convert_number(storage, into.value)) {
+            if (auto const storage = hash_number(from); convert_number(storage, into.value)) {
                 return MorphResult::OK;
             } else {
                 return MorphResult::LOSSY;
@@ -479,7 +488,7 @@ namespace ritobin {
     template <typename FromT, typename IntoT>
     struct morph_value_impl<FromT, IntoT, Category::HASH, Category::VECTOR> {
         static MorphResult morph (FromT& from, IntoT& into) {
-            if (convert_number(from.value.hash(), into.value.front())) {
+            if (convert_number(hash_number(from), into.value.front())) {
                 return MorphResult::INCOMPLETE;
             } else {
                 return MorphResult::INCOMPLETE;
@@ -494,7 +503,7 @@ namespace ritobin {
             if (auto str = from.value.str(); !str.empty()) {
                 into.value = std::move(from.value).str();
                 return MorphResult::OK;
-            } else if (from.value.hash() == 0) {
+            } else if (hash_number(from) == 0) {
                 return MorphResult::OK;
             } else {
                 return MorphResult::INCOMPLETE;
@@ -517,7 +526,7 @@ namespace ritobin {
             } else {
                 using into_storage_t = typename decltype(into.value)::storage_t;
                 into_storage_t storage = {};
-                if (convert_number(from.value.hash(), storage)) {
+                if (convert_number(hash_number(from), storage)) {
                     into.value = storage;
                     return MorphResult::LOSSY;
                 } else {
@@ -966,9 +975,7 @@ namespace ritobin {
             for (auto& item: from.items) {
                 auto key = Hash {};
                 morph_value_move(item.key, &key);
-                if (!key.value.wide) {
-                    into.items.emplace_back(std::move(key.value.narrow), std::move(item.value));
-                }
+                into.items.emplace_back(std::move(key.value), std::move(item.value));
             }
             return MorphResult::INCOMPLETE;
         }

@@ -125,6 +125,7 @@ namespace ritobin::io::impl_binary_read {
         HashWidths* hashWidths = nullptr;
         size_t searchBudget = 0;
         size_t depth = 0;
+        std::vector<size_t>* wideOffsets = nullptr;
 
         bool process() noexcept {
             bin.sections.clear();
@@ -138,8 +139,8 @@ namespace ritobin::io::impl_binary_read {
             return false;
         }
 
-        // HASH has the same tag at both widths. Try the legacy width first and
-        // accept a layout only when it consumes the exact declared region.
+        // Prefer the legacy layout when it fits. Accept a wider layout only
+        // when the declared size rules out the other widths in this region.
         template<typename Parse>
         bool read_region(uint32_t size, Parse parse) noexcept {
             bin_assert(size <= reader.remaining());
@@ -154,16 +155,41 @@ namespace ritobin::io::impl_binary_read {
             HashWidths widths;
             auto const outerWidths = std::exchange(hashWidths, &widths);
             auto const outerErrors = error.size();
-
-            bool parsed = false;
-            for (;;) {
-                parsed = parse() && reader.cur_ == end;
-                if (parsed || searchBudget == 0 || !widths.retry()) {
-                    break;
-                }
-                --searchBudget;
+            auto const outerOffsets = wideOffsets ? wideOffsets->size() : 0;
+            auto reset = [&] {
                 error.resize(outerErrors);
+                if (wideOffsets) {
+                    wideOffsets->resize(outerOffsets);
+                }
                 reader.cur_ = start;
+            };
+
+            std::optional<HashWidths> match;
+            bool parsed = parse() && reader.cur_ == end;
+            if (!parsed) {
+                while (widths.retry()) {
+                    if (searchBudget == 0) {
+                        break;
+                    }
+                    --searchBudget;
+                    reset();
+                    if (!parse() || reader.cur_ != end) {
+                        continue;
+                    }
+                    if (match) {
+                        reset();
+                        fail_msg("ambiguous HASH widths", start);
+                        match.reset();
+                        break;
+                    }
+                    match = widths;
+                }
+                if (match && searchBudget != 0) {
+                    reset();
+                    widths = std::move(*match);
+                    widths.index = 0;
+                    parsed = parse() && reader.cur_ == end;
+                }
             }
 
             reader.cap_ = outerEnd;
@@ -235,7 +261,7 @@ namespace ritobin::io::impl_binary_read {
             uint32_t entryLength = 0;
             bin_assert(reader.read(entryLength));
             bin_assert(read_region(entryLength, [&] {
-                bin_assert(reader.read(entryKeyHash.value.narrow));
+                bin_assert(reader.read(entryKeyHash.value));
                 return read_fields(entry.items);
             }));
             return true;
@@ -257,7 +283,7 @@ namespace ritobin::io::impl_binary_read {
 
         bool read_patch(Hash& patchKeyHash, Embed& patch) {
             uint32_t patchLength = 0;
-            bin_assert(reader.read(patchKeyHash.value.narrow));
+            bin_assert(reader.read(patchKeyHash.value));
             bin_assert(reader.read(patchLength));
             String name = {};
             Value value = {};
@@ -334,10 +360,14 @@ namespace ritobin::io::impl_binary_read {
         bool read_hash(Hash& value, bool wide) noexcept {
             if (wide) {
                 uint64_t hash = 0;
+                auto const offset = reader.cur_ - reader.beg_;
                 bin_assert(reader.read(hash));
-                value.value.wide = hash;
+                value.wide = hash;
+                if (wideOffsets) {
+                    wideOffsets->push_back(static_cast<size_t>(offset));
+                }
             } else {
-                bin_assert(reader.read(value.value.narrow));
+                bin_assert(reader.read(value.value));
             }
             return true;
         }
@@ -430,6 +460,16 @@ namespace ritobin::io::impl_binary_read {
 
 namespace ritobin::io {
     using namespace impl_binary_read;
+
+    bool detail::hash_widths_match(std::span<char const> data, BinCompat const* compat,
+                                  std::vector<size_t> const& expected) noexcept {
+        Bin bin;
+        auto const start = data.data();
+        BinBinaryReader reader = { bin, { start, start, start + data.size(), compat }, {} };
+        std::vector<size_t> actual;
+        reader.wideOffsets = &actual;
+        return reader.process() && actual == expected;
+    }
 
     std::string read_binary(Bin& value, std::span<char const> data, BinCompat const* compat) noexcept {
         auto const begin = data.data();

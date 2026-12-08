@@ -470,17 +470,23 @@ namespace ritobin::io::impl_text_read {
 
         bool read_value_visit(Hash& value) noexcept {
             auto const start = reader.cur_;
-            auto const word = reader.read_word();
+            auto word = reader.read_word();
+            bool const explicitWide = word.ends_with("u64");
+            if (explicitWide) {
+                word.remove_suffix(3);
+            }
+
             uint64_t hash = 0;
             if (to_num(word, hash)) {
-                value.value = hash;
-                // The hex width also distinguishes small values stored as eight bytes.
-                if ((word.starts_with("0x") || word.starts_with("0X")) && word.size() > 10) {
-                    value.value.wide = hash;
+                if (explicitWide || hash > UINT32_MAX) {
+                    value.wide = hash;
+                } else {
+                    value.value = static_cast<uint32_t>(hash);
                 }
             } else {
+                bin_assert(!explicitWide);
                 reader.cur_ = start;
-                bin_assert(reader.read_hash_string(value.value.narrow));
+                bin_assert(reader.read_hash_string(value.value));
             }
             return true;
         }

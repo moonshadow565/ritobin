@@ -245,20 +245,20 @@ namespace ritobin::io::json_impl {
         static constexpr char const* type_name = Hash::type_name;
 
         static void to_json(Hash const& value, json& json) noexcept {
-            if (value.value.wide) {
-                json = { { "hash64", *value.value.wide } };
+            if (value.wide) {
+                json = { { "hash64", *value.wide } };
             } else {
-                hash_to_json(value.value.narrow, json);
+                hash_to_json(value.value, json);
             }
         }
 
         static void to_json_info(Hash const& value, json& json) noexcept {
-            if (value.value.wide) {
+            if (value.wide) {
                 std::string hex;
-                from_num(hex, *value.value.wide, 16);
+                from_num(hex, *value.wide, 16);
                 json = "0x" + hex;
             } else {
-                hash_to_json_info(value.value.narrow, json);
+                hash_to_json_info(value.value, json);
             }
         }
 
@@ -266,9 +266,9 @@ namespace ritobin::io::json_impl {
             if (json.is_object()) {
                 bin_json_assert(json.contains("hash64"));
                 bin_json_assert(json["hash64"].is_number_unsigned());
-                value.value.wide = json["hash64"].get<uint64_t>();
+                value.wide = json["hash64"].get<uint64_t>();
             } else {
-                bin_json_assert(hash_from_json(value.value.narrow, json));
+                bin_json_assert(hash_from_json(value.value, json));
             }
             return std::nullopt;
         }

@@ -291,10 +291,13 @@ namespace ritobin::io::text_write_impl {
         }
 
         void write_value_visit(Hash const& value) noexcept {
-            if (value.value.wide) {
-                writer.write_hex(*value.value.wide);
+            if (value.wide) {
+                writer.write_hex(*value.wide);
+                if (*value.wide <= UINT32_MAX) {
+                    writer.write_raw("u64");
+                }
             } else {
-                writer.write_string(value.value.narrow);
+                writer.write_string(value.value);
             }
         }
 

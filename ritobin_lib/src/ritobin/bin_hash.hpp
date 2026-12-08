@@ -2,6 +2,7 @@
 #define BIN_HASH_HPP
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -45,6 +46,29 @@ namespace ritobin {
         inline std::string str() && noexcept {
             return std::move(str_);
         }
+    };
+
+    struct PropertyHash {
+        using storage_t = uint64_t;
+
+        FNV1a narrow;
+        std::optional<uint64_t> wide;
+
+        PropertyHash& operator=(std::string str) noexcept {
+            narrow = std::move(str);
+            wide.reset();
+            return *this;
+        }
+
+        PropertyHash& operator=(uint64_t hash) noexcept {
+            narrow = static_cast<uint32_t>(hash);
+            wide = hash > UINT32_MAX ? std::optional{ hash } : std::nullopt;
+            return *this;
+        }
+
+        uint64_t hash() const noexcept { return wide.value_or(narrow.hash()); }
+        std::string_view str() const& noexcept { return wide ? std::string_view{} : narrow.str(); }
+        std::string str() && noexcept { return wide ? std::string{} : std::move(narrow).str(); }
     };
 
     struct XXH64 {

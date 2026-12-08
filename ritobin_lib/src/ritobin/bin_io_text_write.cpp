@@ -291,7 +291,11 @@ namespace ritobin::io::text_write_impl {
         }
 
         void write_value_visit(Hash const& value) noexcept {
-            writer.write_string(value.value);
+            if (value.value.wide) {
+                writer.write_hex(*value.value.wide);
+            } else {
+                writer.write_string(value.value.narrow);
+            }
         }
 
         void write_value_visit(File const& value) noexcept {

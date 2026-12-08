@@ -191,7 +191,7 @@ namespace ritobin {
         static inline constexpr Type type = Type::HASH;
         static inline constexpr char type_name[] = "hash";
         static inline constexpr Category category = Category::HASH;
-        FNV1a value = {};
+        PropertyHash value = {};
     };
 
     struct File {

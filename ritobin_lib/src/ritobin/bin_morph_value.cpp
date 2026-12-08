@@ -966,7 +966,9 @@ namespace ritobin {
             for (auto& item: from.items) {
                 auto key = Hash {};
                 morph_value_move(item.key, &key);
-                into.items.emplace_back(std::move(key.value), std::move(item.value));
+                if (!key.value.wide) {
+                    into.items.emplace_back(std::move(key.value.narrow), std::move(item.value));
+                }
             }
             return MorphResult::INCOMPLETE;
         }
